@@ -146,9 +146,9 @@ Recomendado solo tras completar y verificar los Bloques 1–3 (vía recomendada 
 
 ### Datos del equipo (completar al crear vuestro repositorio)
 
-- **ID de equipo y hash:** `GXX` / `TEAM_HASH` *(copiar de `team_GXX_params.yaml`)*
-- **Eje A (entrada `E2`):** `Traefik` | `HAProxy` | `Envoy-Gateway`
-- **Eje B (caos `E3`):** `load_and_pod_eviction` | `db_outage_observability` | `rolling_update_under_load`
+- **ID de equipo y hash:** `G06` / `497d` *(copiar de `team_G06_params.yaml`)*
+- **Eje A (entrada `E2`):** `Traefik`
+- **Eje B (caos `E3`):** `db_network_isolation`
 - **Integrantes (máx. 3):** completar en Moodle y en la portada de la memoria *(no subir DNIs, contraseñas reales ni correos personales a repositorios públicos)*.
 
 ---
