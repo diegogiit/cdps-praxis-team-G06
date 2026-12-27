@@ -1,0 +1,83 @@
+# Ficha de Parámetros Asignados — Equipo G06 (CDPS 2026-27 · PRAXIS)
+# Guardar en la raíz del repositorio como team_G06_params.yaml
+# Semilla determinista (team_hash): 497d
+
+course: CDPS 2026-27
+methodology: PRAXIS
+team_id: G06
+team_slug: g06
+team_hash: 497d
+surnames_label: Grupo-G06
+watermark:
+  wagtail_site_title: CDPS 26-27 · Equipo G06 · Grupo-G06
+  http_header_name: X-CDPS-Team
+  http_header_value: G06-497d
+  status_endpoint: /cdps-status
+  status_required_fields:
+    - team_id
+    - team_hash
+    - stage
+    - hostname
+    - db_status
+    - db_latency_ms
+    - wagtail_version
+    - timestamp
+architectural_axes:
+  axis_a_e2_ingress: Traefik
+  axis_b_e3_primary_chaos: db_network_isolation
+  axis_b_e3_primary_chaos_label: Aislamiento de PostgreSQL mediante NetworkPolicy (corte de tráfico TCP 5432)
+  axis_b_e3_instruction: "Retirar temporalmente la política allow-wagtail-to-postgres dejando activo Default-Deny sobre postgres:5432, demostrando /cdps-status=503 y cdps_db_up=0 en Prometheus/Grafana mientras /cdps-live sigue en 200 (0 reinicios de Wagtail), y recuperación automática al restaurarla."
+e1_containers:
+  app_stack: Wagtail (Python/Django) + Gunicorn + WhiteNoise + PostgreSQL 16
+  image_tag: "cdps-wagtail:g06"
+  web_container_name: wagtail_cdps_06
+  db_container_name: postgres_cdps_06
+  network_name: cdps-g06-net
+  volume_name: cdps-g06-pgdata
+  app_port_min: 18060
+  app_port_max: 18069
+  resource_prefix: cdps-g06-
+  extra_validation_rule_id: project_name_strict_prefix
+  extra_validation_rule_description: "PROJECT_NAME debe empezar exactamente por el prefijo asignado al equipo y solo usar [a-z0-9-]."
+e2_k8s_core:
+  namespace: cdps-g06-core
+  replicas_min: 3
+  replicas_max: 5
+  readiness_path: /health-g06
+  rolling_update:
+    maxUnavailable: 1
+    maxSurge: 1
+  ingress_controller: Traefik
+e3_k8s_resilience:
+  namespace: cdps-g06-core
+  wagtail_limits:
+    cpu_request: 100m
+    cpu_limit: 250m
+    memory_request: 128Mi
+    memory_limit: 256Mi
+  postgres_limits:
+    cpu_request: 100m
+    cpu_limit: 500m
+    memory_request: 256Mi
+    memory_limit: 512Mi
+  namespace_quota:
+    requests_cpu: 2000m
+    limits_cpu: 4000m
+    requests_memory: 2Gi
+    limits_memory: 4Gi
+    pods: 15
+  postgres_netpol_name: allow-wagtail-to-postgres
+  metrics_path: /metrics
+  prometheus_scrape_interval: 10s
+  primary_chaos_vector: db_network_isolation
+e4_k8s_llm_optional:
+  namespace: cdps-g06-llm
+  gateway_prefix: /llm-g06
+  gateway_header_name: X-CDPS-LLM-Team
+  gateway_header_value: G06-497d
+  memory_limit: 2Gi
+  cpu_limit: 2000m
+  timeout_s: 5.0
+process_traceability:
+  require_initial_design_commit_before_src: true
+  min_real_error_entries_in_prompt_journal: 2
