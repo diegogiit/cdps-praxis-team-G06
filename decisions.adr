@@ -1,38 +1,90 @@
-# ADR-001: [Título breve de la decisión arquitectónica]
+# ADR-001: Despliegue de Wagtail y PostgreSQL mediante Docker y Docker Compose
 
-- **Equipo:** `TEAM-XX`
-- **Estado:** `[PROPOSED | ACCEPTED | SUPERSEDED_BY_ADR-XXX]`
-- **Fecha:** `YYYY-MM-DD`
-- **Escenario:** `E1_Containers | E2_K8s_Core | E3_K8s_Resilience | E4_K8s_LLM_Optional`
-- **Fase:** `v1_VM | v2_K8s`
+- **Equipo:** `TEAM-G06`
+- **Estado:** `PROPOSED`
+- **Fecha:** `2026-12-28`
+- **Escenario:** `E1_Containers`
+- **Fase:** `v1_VM`
 
 ## 1. Contexto y problema
 
-¿Qué tensión de sistemas distribuidos resuelve esta decisión? (Ej.: migración de contenedores locales a Pods replicados en Kubernetes con `ConfigMap`/`Secret` y `StatefulSet`+`PVC`; separación de sondas `readiness`/`liveness`; observabilidad con Prometheus y Grafana).
+Cada ordenador puede tener un entorno software diferente, pero nosotros queremos que Wagtail funcione de 
+la misma manera en distintos equipos, independientemente de las versiones de Python y de las librerías instaladas 
+en el sistema anfitrión. 
+
+Por otro lado, dado que los contenedores son reemplazables, pero los datos deben conservarse, debemos poder eliminar
+y recrear los contenedores sin perder la información almacenada.
+
+Además, si Wagtail intenta conectarse a PostgreSQL antes de que esté preparado, se provocarán errores durante el
+arranque.
+
+Debemos evitar depender de direcciones IP que pueden cambiar al recrear los contenedores y permitir la 
+comunicación entre los servicios.
+
+Por último, debemos evitar la exposición innecesaria de la base de datos al exterior para reducir la superficie
+de ataque.
 
 ## 2. Decisión tomada
 
-Describe la solución concreta, los componentes implicados y el diagrama ASCII de topología:
+Como solución, se propone empaquetar Wagtail y sus dependencias en una imagen Docker. Asimismo, deberemos 
+separar la aplicación de los datos utilizando dos contenedores diferentes y utilizar un volumen persistente 
+para PostgreSQL. Gestionaremos conjuntamente ambos servicios mediante Docker Compose, utilizando el fichero compose.yaml.
+
+Dichos contenedores estarán conectados a una misma red bridge dedicada. Gracias al DNS interno de Docker, Wagtail podrá
+localizar PostgreSQL mediante su nombre de servicio (db), sin necesidad de conocer su IP.
+
+Únicamente se publicará el puerto de Wagtail hacia el anfitrión, mientras que el puerto de PostgreSQL permanecerá sin publicar.
+
+Evitaremos una condición de carrera mediante un healthcheck que comprueba con pg_isready si PostgreSQL 
+está preparado y la condición depends_on: service_healthy, que impide que Wagtail arranque antes de que la base de 
+datos esté disponible. 
+
+Por último, utilizaremos la política `restart: unless-stopped` para permitir el reinicio automático de los contenedores ante fallos. 
+Wagtail comprobará el estado de la conexión con PostgreSQL mediante `/cdps-status`, devolviendo HTTP 503 cuando la base de datos no esté disponible.
 
 ```text
-[Cliente] --> [Ingress / Service] --> [Pod 1..n (ConfigMap + readinessProbe)]
-                                  \-> [Prometheus / OTel Collector]
+                    [Cliente]
+                        |
+                   HTTP (APP_PORT)
+                        |
+                        v
++---------------- Red bridge dedicada ------------------+
+|                                                       |
+|  +---------------------+      +--------------------+  |
+|  |   Contenedor web    |      |   Contenedor db    |  |
+|  |  Gunicorn + Wagtail |----->|     PostgreSQL     |  |
+|  |    Puerto 8000      | TCP  |    Puerto 5432     |  |
+|  +---------------------+ 5432 +--------------------+  |
+|                                         |             |
++-----------------------------------------|-------------+
+                                          |
+                                          v
+                              [Volumen persistente]          
 ```
 
 ## 3. Alternativas descartadas (mínimo 2)
 
 | Alternativa considerada | Ventaja aparente | Motivo técnico de descarte |
 | :--- | :--- | :--- |
-| Alternativa A (ej. `docker-compose` único host) | Simplicidad local | Sin plano de control reconciliable ni tolerancia a caída de nodo. |
-| Alternativa B (ej. copiar HTML dentro de imagen) | Menos manifiestos | Obliga a reconstruir imágenes ante cambios de configuración. |
+| Instalación directa en el anfitrión | Sencillez de instalación | Dependencia de las versiones de Python y de las librerías instaladas en el anfitrión|
+| Máquinas Virtuales | Aislamiento mediante sistemas operativos independientes | Mayor consumo de recursos al necesitar un sistema operativo invitado por máquina virtual.|
 
 ## 4. Consecuencias y nuevos modos de fallo introducidos
 
-- **Positivas:** (desacoplamiento, reproducibilidad, recuperación automática...).
-- **Costes / Riesgos:** (latencia de convergencia, sobrecarga de raspado de métricas, arranque en frío...).
-- **Cómo se verifican los riesgos en `harness.test`:** indicar qué prueba concreta demuestra que los riesgos están acotados.
+- **Positivas:** Reproducibilidad del entorno de ejecución, aislamiento entre la aplicación y la base de datos, persistencia de los datos al recrear los contenedores, 
+  reducción de la superficie de ataque, automatización del despliegue y del ciclo de vida del escenario.
+- **Costes / Riesgos:** caída del contenedor Wagtail, caída de PostgreSQL, eliminación del volumen persistente, caída del anfitrión.
+- **Cómo se verifican los riesgos en `harness.test`:** 
+  - E1-T1: Validación negativa de la configuración (exit 1),
+  - E1-T2: Arranque limpio y comprobación de la marca de agua (HTTP 200),
+  - E1-T3: Persistencia de los datos al recrear los contenedores,
+  - E1-T4: Caída de Wagtail y comprobación del reinicio automático,
+  - E1-T5: Parada de PostgreSQL (HTTP 503) y posterior recuperación,
+  - E1-T6: Limpieza completa mediante `undefine --purge-volumes`    
 
 ## 5. Relación con invariantes de `spec.md`
+- Protege: `Invariante 1` (Degradación), mediante la separación de los contenedores y la comprobación del estado de PostgreSQL, 
+  e `Invariante 2` (Persistencia), mediante el uso de un volumen persistente independiente del contenedor PostgreSQL.
+- Rastreabilidad al prompt: referencia a la entrada `PJ-XX` en `docs/PROMPT_JOURNAL.md`. PENDIENTE
 
-- Protege: `Invariante 1`, `Invariante 2`.
-- Rastreabilidad al prompt: referencia a la entrada `PJ-XX` en `docs/PROMPT_JOURNAL.md`.
+

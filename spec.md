@@ -1,53 +1,50 @@
-# Especificación Formal del Sistema — `TEAM-XX`
+# Especificación Formal del Sistema — `TEAM-G06`
 
-- **Escenario:** `[E1_Containers | E2_K8s_Core | E3_K8s_Resilience | E4_K8s_LLM_Optional]`
-- **Versión de especificación:** `v0.1` *(incrementar `Spec_Revisions` cada vez que cambie el contrato)*
+- **Escenario:** `E1_Containers`
+- **Versión de especificación:** `v0.1`
 - **Commit de diseño previo (Paso 0):** `<hash-git-antes-del-primer-prompt>`
-- **Estado del diseño previo:** `[PENDIENTE | APROBADO]`
+- **Estado del diseño previo:** `APROBADO`
 
 ## 1. Fronteras y parámetros del sistema
-
-- **Namespace Kubernetes:** `cdps-team-xx`
-- **Privilegios requeridos:** usuario estándar con `kubeconfig` válido (`sudo` prohibido en CLI).
-- **Límites operativos (ejemplo — adaptar a vuestro escenario):**
-  - Rango válido de réplicas (`E2`): `n ∈ [replicas_min, replicas_max]` (fuera de rango ⇒ `exit 1`).
-  - Observabilidad (`E3`): `/metrics` de Wagtail raspado por Prometheus cada `5s`/`10s`/`15s` en `cdps-g<NUM>-core` y visualizado en Grafana (`cdps_db_up`, `cdps_db_latency_ms`, `cdps_http_requests_total`).
-  - Timeout aguas arriba (`E4`, opcional): `TTFT <= T_max` (`4.0–6.0 s`) → `Timeout_Graceful` sin afectar a Wagtail.
+-  El sistema sirve para que cuando un navegador hace una petición de una pagina a nuestro ordenador, esta entre por uno de los puertos que tenemos designados (18060-18069) y esta petición se pase a Wagtail quien hará la web/pagina pero que no guarda los textos. Estos los consigue PostgreSQL, que es la base de datos, del volumen, que es la carpeta donde guarda los datos (que esta fuera del contenedor), y se los pasa a Wagtail.Tanto Wagtail como PostgreSQL son contenedores.
+- Los puertos que tenemos designados son (18060 a 18069). Si el archivo trae otro puerto o ninguno, lo descarta, no enciende nada, avisa del motivo y termina con exit 1.
+- define <fichero.env>: Antes de tocar Docker, valida el fichero de entorno comprobando que existe, que no falta ninguna variable obligatoria y que cumple las siguientes condiciones:
+  - Reglas de la ficha (team_G06_params.yaml):
+     - PROJECT_NAME: empieza por cdps-g06- y solo usa minúsculas, números y guiones.
+     - TEAM_ID es G06, TEAM_HASH es 497d, APP_PORT es un número entero dentro del rango(18060-18069)
+  - Otras reglas:
+      - DJANGO_SECRET_KEY: 32 caracteres como mínimo, DB_NAME y DB_USER no pueden estar vacíos y DB_PASSWORD tiene 12 caracteres como mínimo.
+  - Si falla cualquier comprobación, imprime claramente el motivo por pantalla y sale directamente       con exit 1 sin levantar ningún contenedor. Si está todo bien, guarda la configuración como           activa en .active.env.
 
 ## 2. Estados discretos y transiciones
 
 | Estado | Precondición | Transición permitida | Postcondición esperada |
 | :--- | :--- | :--- | :--- |
-| `UNINITIALIZED` | Namespace inexistente | `define` | Recursos declarativos creados (sin tráfico externo activo). |
-| `DEFINED` | Recursos aplicados | `start` | `n` réplicas `Ready` y endpoint balanceador operativo. |
-| `RUNNING` | `n_healthy >= 1` | `kill_pod / fault` | Degradación acotada; reconciliación automática hacia `n`. |
-| `RUNNING` | Solicitud de parada | `stop` | Réplicas escaladas a `0`; configuración/metadatos intactos. |
-| `STOPPED / RUNNING` | Desmantelamiento | `undefine` | Todos los recursos y el namespace eliminados sin residuos. |
+| `UNINITIALIZED` | Existe un archivo .env de configuración | `define` |Se valida el .env contra las reglas, se guarda como configuración activa en .active.env y no se enciende ningún contenedor. |
+| `DEFINED` |.active.env existe y está validado | `start` | Se levantan los contenedores de PostgreSQL y Wagtail con .active.env y /cdps-status responde 200 OK. |
+| `RUNNING` | Los contenedores de PostgreSQL y Wagtail están encendidos | `stop` | Se detienen ambos contenedores sin eliminarlos y todos los textos/datos siguen intactos en el volumen.|
+| `STOPPED / RUNNING` | Existen contenedores o red del proyecto (con o sin ejecución activa) | `undefine` | Se eliminan los contenedores y la red manteniendo intactos los textos en el volumen.Si se usa --purge-volumes, también se borra el volumen y se pierden todos los datos. |
 
 ## 3. Invariantes formales (contratos verificables)
 
-Escribir al menos un invariante principal y un invariante de seguridad/degradación usando lógica o ecuaciones precisas:
-
-- **Invariante 1 (Disponibilidad en `E2`):**
-  ```text
-  Availability(t) = 200 OK  ∀t ∈ [eviction, recovery]  sujeto a n_healthy >= 1
+**Invariante 1 (Degradación):**
+- Si se cae PostgreSQL la web/pagina responde ( «ahora mismo no puedo atenderte» = 503 ).
+```text
+ bd == caida ⇒ GET /cdps-status == 503
   ```
-- **Invariante 2 (Observabilidad y resiliencia en `E3`):**
-  ```text
-  Prometheus(wagtail:8000/metrics) == UP  ∧  (Fallo Eje B ⇒ reflejo en Grafana + recuperación automática sin reiniciar Wagtail)
-  ```
-- **Invariante 3 (Degradación controlada en `E4`, opcional):**
-  ```text
-  TTFT > T_max  ⇒  UI_State == Timeout_Graceful  ∧  Wagtail(/cdps-status) == 200 OK
+**Invariante 2 (Persistencia):**
+- Tanto si se borra el contenedor de Wagtail como el de PostgreSQL, mientras no se borre el volumen entonces no se pierde nada ya que los datos estan en el volumen.
+```text
+ recreacion_contenedores ∧ volumen_bd == intacto ⇒ datos == conservados
   ```
 
-## 4. Análisis de modos de fallo (`[FALSIFIED_BY]` / `[TENSION]`)
+## 4. Análisis de modos de fallo
 
 | Dependencia / Recurso | Escenario de fallo | Qué podría romper el invariante | Mitigación declarativa exigida | Señal de telemetría |
 | :--- | :--- | :--- | :--- | :--- |
-| Pod Wagtail (`E2`) | `kubectl delete pod` abrupto | Peticiones enrutadas a Pod muerto (`502/503`). | `readinessProbe` + `preStop` + poda de `EndpointSlice`. | Tasa HTTP 5xx, latencia en Grafana. |
-| Carga / BD / Update (`E3`) | Carga + caída de Pod, parada de PostgreSQL o *rolling update* | Pérdida de visibilidad o reinicios en cascada de Wagtail. | Separar `livenessProbe` (`/cdps-live`) de `readinessProbe` + `rollingUpdate` + Prometheus/Grafana sobre `/metrics`. | `cdps_db_up`, `cdps_db_latency_ms`, `rate(cdps_http_requests_total[1m])`. |
-| Motor LLM (`E4` opc.) | Prompt largo / latencia alta | Bloqueo indefinido del portal editorial. | `readinessProbe` + `TTFT <= T_max` (`Timeout_Graceful`). | Código HTTP degradado, cabecera `X-CDPS-LLM-Team`. |
+| PostgreSQL | Se cae | Que /cdps-status no devuelva 503 (sino un 500 o un 200), o que se pierdan los textos al recrear el contenedor si falla el volumen| Se vuelve a encender el contenedor de PostgreSQL y Wagtail se recupera solo en la siguiente petición, sin reiniciarlo | GET /cdps-status devuelve 503 |
+| Wagtail | Se cae | Que la web se quede caída del todo y no vuelva a levantarse sola | Docker lo vuelve a encender automáticamente gracias a la regla restart: unless-stopped definida en compose.yaml | Error de conexión en el navegador |
+| Archivo .env | Mal escrito | Que se levanten los contenedores igualmente con un puerto que no toca o con variables vacías o mal puestas | No se enciende nada, escribirlo bien y reintentar | Mensaje de error por pantalla explicando qué regla falla y código de salida exit 1 |
 
 ## 5. Revisión del diseño previo (Paso 0)
 
