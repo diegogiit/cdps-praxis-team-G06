@@ -1,0 +1,79 @@
+services:
+  # Servicio de base de datos
+  db:
+    image: postgres:16-alpine
+    container_name: postgres_cdps_06
+
+    # Reinicio automático ante fallos, salvo parada manual
+    restart: unless-stopped
+
+    # Credenciales obtenidas de config.valid.env
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+
+    # Almacenamiento persistente de los datos de PostgreSQL
+    volumes:
+      - cdps-g06-pgdata:/var/lib/postgresql/data
+
+    # Red privada compartida con Wagtail
+    networks:
+      - cdps-g06-net
+
+    # Comprueba si PostgreSQL acepta conexiones
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Servicio de la aplicación web
+  web:
+    # Imagen construida previamente mediante el Dockerfile
+    image: cdps-wagtail:g06
+    container_name: wagtail_cdps_06
+    restart: unless-stopped
+
+    environment:
+      # Parámetros identificativos del equipo
+      TEAM_ID: ${TEAM_ID}
+      TEAM_HASH: ${TEAM_HASH}
+      SITE_TITLE: ${SITE_TITLE}
+
+      # Configuración de Django
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      DJANGO_DEBUG: ${DJANGO_DEBUG}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS}
+
+      # Credenciales de acceso a PostgreSQL
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+
+      # Localización de PostgreSQL mediante el DNS interno
+      DB_HOST: db
+      DB_PORT: "5432"
+
+    # Publicación del puerto web hacia el anfitrión
+    ports:
+      - "${APP_PORT}:8000"
+
+    networks:
+      - cdps-g06-net
+
+    # Wagtail espera a que PostgreSQL esté preparado
+    depends_on:
+      db:
+        condition: service_healthy
+
+# Red bridge dedicada a la comunicación entre contenedores
+networks:
+  cdps-g06-net:
+    name: cdps-g06-net
+    driver: bridge
+
+# Volumen que conserva los datos al eliminar los contenedores
+volumes:
+  cdps-g06-pgdata:
+    name: cdps-g06-pgdata
