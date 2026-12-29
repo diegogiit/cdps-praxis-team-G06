@@ -5,7 +5,7 @@
 ## Resumen acumulado (actualizar antes de la entrega)
 
 - **Revisiones de `spec.md`:** `0`
-- **Total de iteraciones de prompt:** `2`
+- **Total de iteraciones de prompt:** `3`
 - **Fallos de compilación/despliegue detectados:** `0`
 - **Alucinaciones o bugs del modelo interceptados:** `2`
 
@@ -91,3 +91,52 @@ OK
 ```
 - **Decisión razonada:** MODIFICAR. Cumple los requisitos principales, pero los permisos deben darse al final para cubrir todo /app.
 - **Resultado tras verificación:** `PASS`
+
+
+### `PJ-03` — Configuración de Docker Compose para Wagtail y PostgreSQL
+- **Fecha / Fase:** `2026-12-29` | `E1`
+- **Modelo / Herramienta:** `GitHub Copilot Chat (VS Code, modo Ask), modelo Copilot Fusion`. Prompt y revisión con ayuda de ChatGPT.
+- **Artefacto objetivo:** `src/e1_wagtail/compose.yaml`
+- **Invariante o RQ de `spec.md` asociado:** `persistencia de los datos y transición DEFINED -> start.`
+
+**Prompt enviado (extracto fiel con restricciones):**
+```text
+Estoy trabajando en el fichero compose.yaml correspondiente al bloque E1 de la práctica CDPS-PRAXIS. Partiendo del enunciado, los parámetros asignados al equipo G06 y las decisiones recogidas en nuestro ADR-001, debo configurar los servicios de Wagtail y PostgreSQL. Guíame mediante preguntas e indicaciones para que pueda razonar qué elementos necesito y cómo configurarlos, y explícame la finalidad de cada elemento cuando tenga dudas.
+
+
+Restricciones obligatorias:
+- Utilizar las imágenes postgres:16-alpine y cdps-wagtail:g06.
+- Respetar los nombres de los contenedores, la red y el volumen asignados al equipo G06.
+- Externalizar las credenciales mediante variables de entorno.
+- Publicar únicamente el puerto de Wagtail.
+- Garantizar la persistencia de PostgreSQL.
+- Evitar condiciones de carrera mediante healthcheck y depends_on: service_healthy.
+- Aplicar la política de reinicio unless-stopped.
+- No incorporar funcionalidades adicionales al enunciado.
+
+Formato:
+- Revisa las configuraciones que te vaya proponiendo e identifica posibles errores, justificando las correcciones necesarias.
+- Indícame cómo verificar que mi configuración cumple los requisitos.
+- Ayúdame a interpretar los resultados de las pruebas realizadas.
+```
+
+**Propuesta generada:** configuración de dos servicios, web y db, conectados mediante una red bridge dedicada, con un volumen persistente para PostgreSQL, credenciales externalizadas, política de reinicio unless-stopped y dependencia del servicio web respecto al estado saludable de db.
+
+**Evaluación crítica de la salida:**
+- **¿Compiló / desplegó a la primera?** `YES` para la validación de la configuración y el despliegue de PostgreSQL. Despliegue completo pendiente.
+- **Omisión o patrón sobre-complejo detectado:** no se han detectado errores en las comprobaciones realizadas.
+- **Hipótesis de fallo:** una indentación incorrecta podría invalidar el fichero YAML. Una asignación incorrecta de las variables de entorno podría impedir la conexión con PostgreSQL. La publicación del puerto 5432 expondría innecesariamente la base de datos.
+- **Pruebas realizadas:** revisión de las variables de entorno utilizadas en settings.py y ejecución de los siguientes comandos:
+```bash
+docker compose --env-file config.valid.env config -q
+docker compose --env-file config.valid.env -p cdps-g06-e1 up -d db
+docker ps
+docker compose --env-file config.valid.env -p cdps-g06-e1 down
+```
+- **Resultados:** configuración validada sin errores. Creación correcta del contenedor, la red y el volumen. PostgreSQL alcanzó el estado healthy y no publicó su puerto 5432 hacia el anfitrión.
+```text
+Up 57 seconds (healthy)   5432/tcp   postgres_cdps_06
+```
+El contenedor y la red se eliminaron correctamente mediante down, sin solicitar la eliminación del volumen.
+- **Decisión razonada:** ACEPTAR provisionalmente. La configuración satisface los requisitos comprobados. Queda pendiente verificar el funcionamiento conjunto de Wagtail y PostgreSQL.
+- **Resultado tras verificación:** `PASS` para la validación de Compose y el despliegue de PostgreSQL. Despliegue completo pendiente.
