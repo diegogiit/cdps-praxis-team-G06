@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+
 # Valida un fichero de configuración y lo guarda como configuración activa.
 define() {
     # Exige exactamente un argumento: la ruta del fichero .env.
@@ -98,14 +99,197 @@ define() {
     printf 'Configuración validada y guardada en %s/.active.env\n' "$script_dir"
 }
 
+
+# Arranca los contenedores y comprueba la disponibilidad de Wagtail.
+start() {
+    # Localiza los ficheros del escenario.
+    local script_dir
+    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+    local env_file="$script_dir/.active.env"
+    local compose_file="$script_dir/compose.yaml"
+
+    # Comprueba que existe una configuracion activa.
+    if [ ! -f "$env_file" ]; then
+        echo "Error: primero debes ejecutar define"
+        return 1
+    fi
+
+    # Obtiene el nombre del proyecto y el puerto.
+    local project_name app_port status_url
+    project_name=$(grep '^PROJECT_NAME=' "$env_file" | cut -d= -f2-)
+    app_port=$(grep '^APP_PORT=' "$env_file" | cut -d= -f2-)
+    status_url="http://127.0.0.1:${app_port}/cdps-status"
+
+    # Arranca los contenedores.
+    echo "Arrancando Wagtail y PostgreSQL..."
+
+    if ! docker compose --env-file "$env_file" \
+        -f "$compose_file" -p "$project_name" up -d; then
+        echo "Error al arrancar los contenedores"
+        return 1
+    fi
+
+    # Espera a que Wagtail y PostgreSQL esten disponibles.
+    echo "Esperando a que Wagtail este disponible..."
+
+    local deadline=$((SECONDS + 90))
+    local response http_code body
+
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        response=$(curl -s --max-time 2 \
+            -w '\n%{http_code}' "$status_url") || response=""
+
+        http_code=$(echo "$response" | tail -n 1)
+        body=$(echo "$response" | head -n -1)
+
+        if [ "$http_code" = "200" ] &&
+            echo "$body" | grep -Eq '"db_status"[[:space:]]*:[[:space:]]*"ok"'; then
+            echo "Wagtail disponible y PostgreSQL operativo"
+            return 0
+        fi
+
+        sleep 2
+    done
+
+    # Muestra los logs si no se consigue arrancar.
+    echo "Error: Wagtail no esta disponible tras 90 segundos"
+
+    docker compose --env-file "$env_file" \
+        -f "$compose_file" -p "$project_name" logs --tail 50
+
+    return 1
+}
+
+# Muestra el estado de los contenedores y de la aplicacion.
+status() {
+    # Localiza los ficheros del escenario.
+    local script_dir
+    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+    local env_file="$script_dir/.active.env"
+    local compose_file="$script_dir/compose.yaml"
+
+    # Comprueba que existe una configuracion activa.
+    if [ ! -f "$env_file" ]; then
+        echo "Error: primero debes ejecutar define"
+        return 1
+    fi
+
+    # Obtiene el nombre del proyecto y el puerto.
+    local project_name app_port status_url
+    project_name=$(grep '^PROJECT_NAME=' "$env_file" | cut -d= -f2-)
+    app_port=$(grep '^APP_PORT=' "$env_file" | cut -d= -f2-)
+    status_url="http://127.0.0.1:${app_port}/cdps-status"
+
+    # Muestra el estado de los contenedores.
+    echo "Estado de los contenedores:"
+
+    docker compose --env-file "$env_file" \
+        -f "$compose_file" -p "$project_name" ps -a || return 1
+
+    # Consulta el estado de la aplicacion.
+    echo "Estado de la aplicacion:"
+
+    curl -sS -i --max-time 5 "$status_url"
+}
+
+# Detiene los contenedores sin eliminarlos.
+stop() {
+    # Localiza los ficheros del escenario.
+    local script_dir
+    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+    local env_file="$script_dir/.active.env"
+    local compose_file="$script_dir/compose.yaml"
+
+    # Comprueba que existe una configuracion activa.
+    if [ ! -f "$env_file" ]; then
+        echo "Error: primero debes ejecutar define"
+        return 1
+    fi
+
+    # Obtiene el nombre del proyecto.
+    local project_name
+    project_name=$(grep '^PROJECT_NAME=' "$env_file" | cut -d= -f2-)
+
+    # Detiene los contenedores.
+    echo "Deteniendo Wagtail y PostgreSQL..."
+
+    docker compose --env-file "$env_file" \
+        -f "$compose_file" -p "$project_name" stop || return 1
+
+    echo "Contenedores detenidos correctamente"
+    return 0
+}
+
+# Elimina el despliegue y opcionalmente los datos persistentes.
+undefine() {
+    # Localiza los ficheros del escenario.
+    local script_dir
+    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+    local env_file="$script_dir/.active.env"
+    local compose_file="$script_dir/compose.yaml"
+
+    # Comprueba que existe una configuracion activa.
+    if [ ! -f "$env_file" ]; then
+        echo "Error: primero debes ejecutar define"
+        return 1
+    fi
+
+    # Obtiene el nombre del proyecto.
+    local project_name
+    project_name=$(grep '^PROJECT_NAME=' "$env_file" | cut -d= -f2-)
+
+    # Elimina el despliegue segun el argumento recibido.
+    if [ "$#" -eq 0 ]; then
+        echo "Eliminando el despliegue y conservando los datos..."
+
+        docker compose --env-file "$env_file" \
+            -f "$compose_file" -p "$project_name" down || return 1
+
+    elif [ "$#" -eq 1 ] && [ "$1" = "--purge-volumes" ]; then
+        echo "Eliminando el despliegue y los datos persistentes..."
+
+        docker compose --env-file "$env_file" \
+            -f "$compose_file" -p "$project_name" down -v || return 1
+
+    else
+        echo "Error: argumento no valido"
+        return 1
+    fi
+
+    # Elimina la configuracion activa.
+    rm "$env_file" || return 1
+
+    echo "Despliegue eliminado correctamente"
+    return 0
+}
+
+
+
 # Punto de entrada: permite añadir otros comandos en ramas separadas.
 case "${1:-}" in
     define)
         shift
         define "$@"
         ;;
+    start)
+        start
+        ;;
+    status)
+        status
+        ;;
+    stop)
+        stop
+        ;;
+    undefine)
+        shift
+        undefine "$@"
+        ;;
     *)
-        printf 'Uso: %s define <fichero.env>\n' "$0" >&2
+        printf 'Uso: %s {define <fichero.env>|start|status|stop|undefine [--purge-volumes]}\n' "$0" >&2
         exit 1
         ;;
 esac
