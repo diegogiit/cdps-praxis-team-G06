@@ -1,0 +1,155 @@
+=== PRAXIS Chaos Harness | Scenario=E1 | NS=cdps-g06-core | 20261230T195246 ===
+[E1] Pruebas de Docker Compose
+[E1-T1] Validacion de configuracion incorrecta
+Error: PROJECT_NAME no cumple el formato asignado.
+[PASS] E1-T1 Validacion negativa
+[E1-T2] Arranque y comprobacion del servicio
+Configuración validada y guardada en /home/sgall/cdps-praxis-team-G06/src/e1_wagtail/.active.env
+Arrancando Wagtail y PostgreSQL...
+ Network cdps-g06-net Creating 
+ Network cdps-g06-net Created 
+ Container postgres_cdps_06 Creating 
+ Container postgres_cdps_06 Created 
+ Container wagtail_cdps_06 Creating 
+ Container wagtail_cdps_06 Created 
+ Container postgres_cdps_06 Starting 
+ Container postgres_cdps_06 Started 
+ Container postgres_cdps_06 Waiting 
+ Container postgres_cdps_06 Healthy 
+ Container wagtail_cdps_06 Starting 
+ Container wagtail_cdps_06 Started 
+Esperando a que Wagtail este disponible...
+Wagtail disponible y PostgreSQL operativo
+HTTP/1.1 200 OK
+Server: gunicorn
+Date: Wed, 30 Dec 2026 18:53:09 GMT
+Connection: close
+Content-Type: application/json
+Cache-Control: no-store
+X-Frame-Options: DENY
+Content-Length: 190
+X-CDPS-Team: G06-497d
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+Cross-Origin-Opener-Policy: same-origin
+
+{"team_id": "G06", "team_hash": "497d", "stage": "E1", "hostname": "51d0c3e11c0a", "db_status": "ok", "db_latency_ms": 27.67, "wagtail_version": "6.3.8", "timestamp": "2026-12-30T18:53:09Z"}
+[PASS] E1-T2 Arranque correcto
+[E1-T3] Comprobacion de persistencia
+UPDATE 1
+ID inicial: a13c0e9555a43c1a85decc03549d9355d497690cce572fa55f1076859d8cc542
+Datos iniciales:  Root
+ Prueba persistencia G06 20261230T195246
+Eliminando el despliegue y conservando los datos...
+ Container wagtail_cdps_06 Stopping 
+ Container wagtail_cdps_06 Stopped 
+ Container wagtail_cdps_06 Removing 
+ Container wagtail_cdps_06 Removed 
+ Container postgres_cdps_06 Stopping 
+ Container postgres_cdps_06 Stopped 
+ Container postgres_cdps_06 Removing 
+ Container postgres_cdps_06 Removed 
+ Network cdps-g06-net Removing 
+ Network cdps-g06-net Removed 
+Despliegue eliminado correctamente
+Configuración validada y guardada en /home/sgall/cdps-praxis-team-G06/src/e1_wagtail/.active.env
+Arrancando Wagtail y PostgreSQL...
+ Network cdps-g06-net Creating 
+ Network cdps-g06-net Created 
+ Container postgres_cdps_06 Creating 
+ Container postgres_cdps_06 Created 
+ Container wagtail_cdps_06 Creating 
+ Container wagtail_cdps_06 Created 
+ Container postgres_cdps_06 Starting 
+ Container postgres_cdps_06 Started 
+ Container postgres_cdps_06 Waiting 
+ Container postgres_cdps_06 Healthy 
+ Container wagtail_cdps_06 Starting 
+ Container wagtail_cdps_06 Started 
+Esperando a que Wagtail este disponible...
+Wagtail disponible y PostgreSQL operativo
+ID final: 255a73cc52d0849dcc09711ba0382727510eaefd4c7b2366277bf702aa240104
+Datos finales:  Root
+ Prueba persistencia G06 20261230T195246
+[PASS] E1-T3 Persistencia de datos
+[E1-T4] Caida de Wagtail
+wagtail_cdps_06
+CONTAINER ID   IMAGE                COMMAND                  CREATED          STATUS                       PORTS      NAMES
+d4ae3185db08   cdps-wagtail:g06     "/app/entrypoint.sh"     22 seconds ago   Exited (137) 5 seconds ago              wagtail_cdps_06
+255a73cc52d0   postgres:16-alpine   "docker-entrypoint.s…"   22 seconds ago   Up 21 seconds (healthy)      5432/tcp   postgres_cdps_06
+Docker kill no ha provocado un reinicio automatico
+wagtail_cdps_06
+Arrancando Wagtail y PostgreSQL...
+ Container wagtail_cdps_06 Running 
+ Container postgres_cdps_06 Running 
+ Container postgres_cdps_06 Waiting 
+ Container postgres_cdps_06 Healthy 
+Esperando a que Wagtail este disponible...
+Wagtail disponible y PostgreSQL operativo
+Reinicios antes: 0
+Reinicios despues: 1
+Tiempo de recuperacion: 11 segundos
+[PASS] E1-T4 Recuperacion de Wagtail
+[E1-T5] Caida de PostgreSQL
+postgres_cdps_06
+HTTP/1.1 503 Service Unavailable
+Server: gunicorn
+Date: Wed, 30 Dec 2026 18:54:02 GMT
+Connection: close
+Content-Type: application/json
+Cache-Control: no-store
+X-Frame-Options: DENY
+Content-Length: 192
+X-CDPS-Team: G06-497d
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+Cross-Origin-Opener-Policy: same-origin
+
+{"team_id": "G06", "team_hash": "497d", "stage": "E1", "hostname": "d4ae3185db08", "db_status": "error", "db_latency_ms": null, "wagtail_version": "6.3.8", "timestamp": "2026-12-30T18:54:02Z"}
+postgres_cdps_06
+HTTP/1.1 200 OK
+Server: gunicorn
+Date: Wed, 30 Dec 2026 18:54:04 GMT
+Connection: close
+Content-Type: application/json
+Cache-Control: no-store
+X-Frame-Options: DENY
+Content-Length: 190
+X-CDPS-Team: G06-497d
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+Cross-Origin-Opener-Policy: same-origin
+
+{"team_id": "G06", "team_hash": "497d", "stage": "E1", "hostname": "d4ae3185db08", "db_status": "ok", "db_latency_ms": 29.81, "wagtail_version": "6.3.8", "timestamp": "2026-12-30T18:54:04Z"}
+Tiempo de recuperacion: 2 segundos
+[PASS] E1-T5 Caida y recuperacion de PostgreSQL
+[E1-T6] Limpieza completa
+Eliminando el despliegue y los datos persistentes...
+ Container wagtail_cdps_06 Stopping 
+ Container wagtail_cdps_06 Stopped 
+ Container wagtail_cdps_06 Removing 
+ Container wagtail_cdps_06 Removed 
+ Container postgres_cdps_06 Stopping 
+ Container postgres_cdps_06 Stopped 
+ Container postgres_cdps_06 Removing 
+ Container postgres_cdps_06 Removed 
+ Volume cdps-g06-pgdata Removing 
+ Network cdps-g06-net Removing 
+ Volume cdps-g06-pgdata Removed 
+ Network cdps-g06-net Removed 
+Despliegue eliminado correctamente
+Contenedores restantes:
+
+Redes restantes:
+bridge
+host
+none
+Volumenes restantes:
+
+[PASS] E1-T6 Limpieza completa
+=== Resumen de pruebas ===
+Total: 6
+PASS: 6
+FAIL: 0
+INCONCLUSA: 0
+Log: telemetry/chaos_E1_20261230T195246.log

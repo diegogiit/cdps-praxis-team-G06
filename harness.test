@@ -47,15 +47,16 @@ case "$SCENARIO" in
     CLI="$E1_DIR/cli_e1.sh"
     ENV_FILE="$E1_DIR/config.valid.env"
 
-    # Comprobar las precondiciones
+        # Comprobar las precondiciones
     if ! docker info > /dev/null 2>&1; then
       record_result "Docker no disponible" "INCONCLUSA"
-      break
+      exit 1
     fi
 
-    if [ ! -f "$CLI" ] || [ ! -f "$ENV_FILE" ]; then
+    if [ ! -f "$CLI" ] || [ ! -f "$ENV_FILE" ] ||
+      [ ! -f "$E1_DIR/config.invalid.env" ]; then
       record_result "Faltan ficheros necesarios" "INCONCLUSA"
-      break
+      exit 1
     fi
 
     # Obtener el puerto de la aplicacion
@@ -65,12 +66,23 @@ case "$SCENARIO" in
     # E1-T1: Validacion negativa
     echo "[E1-T1] Validacion de configuracion incorrecta"
 
+    # Comprueba que no existen contenedores previamente.
+    CONTAINERS=$(docker ps -a --format '{{.Names}}')
+    if echo "$CONTAINERS" | grep -Eq '^(wagtail_cdps_06|postgres_cdps_06)$'; then
+      record_result "E1-T1 Existen contenedores previos" "INCONCLUSA"
+      exit 1
+    fi
+
+    # Ejecuta define con una configuracion incorrecta.
     EXIT_CODE=0
     bash "$CLI" define "$E1_DIR/config.invalid.env" || EXIT_CODE=$?
 
-    CONTAINERS=$(docker ps -a --format '{{.Names}}' | grep -E '^(wagtail_cdps_06|postgres_cdps_06)$' || true)
+    # Comprueba si se han creado contenedores.
+    CONTAINERS=$(docker ps -a --format '{{.Names}}')
 
-    if [ "$EXIT_CODE" -eq 1 ] && [ -z "$CONTAINERS" ]; then
+    if [ "$EXIT_CODE" -eq 1 ] &&
+      ! echo "$CONTAINERS" | grep -Eq '^(wagtail_cdps_06|postgres_cdps_06)$'; then
+
       record_result "E1-T1 Validacion negativa" "PASS"
     else
       record_result "E1-T1 Validacion negativa" "FAIL"
@@ -85,27 +97,34 @@ case "$SCENARIO" in
       echo "$RESPONSE"
 
       if echo "$RESPONSE" | grep -q '^HTTP/1.1 200' &&
-         echo "$RESPONSE" | grep -qi '^X-CDPS-Team: G06-497d' &&
-         echo "$RESPONSE" | grep -Eq '"team_id"[[:space:]]*:[[:space:]]*"G06"' &&
-         echo "$RESPONSE" | grep -Eq '"db_status"[[:space:]]*:[[:space:]]*"ok"'; then
+        echo "$RESPONSE" | grep -qi '^X-CDPS-Team: G06-497d' &&
+        echo "$RESPONSE" | grep -Eq '"team_id"[[:space:]]*:[[:space:]]*"G06"' &&
+        echo "$RESPONSE" | grep -Eq '"team_hash"[[:space:]]*:[[:space:]]*"497d"' &&
+        echo "$RESPONSE" | grep -Eq '"db_status"[[:space:]]*:[[:space:]]*"ok"'; then
 
         record_result "E1-T2 Arranque correcto" "PASS"
       else
         record_result "E1-T2 Arranque correcto" "FAIL"
+        exit 1
       fi
 
     else
       record_result "E1-T2 Arranque correcto" "FAIL"
+      exit 1
     fi
-
+    
     # E1-T3: Persistencia de los datos
     echo "[E1-T3] Comprobacion de persistencia"
 
     ID_ANTES=$(docker inspect -f '{{.Id}}' postgres_cdps_06)
 
+    # Genera un titulo diferente para cada prueba.
+    TITULO="Prueba persistencia G06 $TIMESTAMP"
+
     docker exec postgres_cdps_06 psql \
       -U wagtail_user -d wagtail_cdps \
-      -c "UPDATE wagtailcore_page SET title='Prueba persistencia G06' WHERE id=2;"
+      -v ON_ERROR_STOP=1 \
+      -c "UPDATE wagtailcore_page SET title='$TITULO' WHERE id=2;"
 
     DATOS_ANTES=$(docker exec postgres_cdps_06 psql \
       -U wagtail_user -d wagtail_cdps -t \
@@ -114,6 +133,7 @@ case "$SCENARIO" in
     echo "ID inicial: $ID_ANTES"
     echo "Datos iniciales: $DATOS_ANTES"
 
+    # Elimina y recrea el despliegue conservando el volumen.
     bash "$CLI" undefine
     bash "$CLI" define "$ENV_FILE"
     bash "$CLI" start
@@ -128,14 +148,151 @@ case "$SCENARIO" in
     echo "Datos finales: $DATOS_DESPUES"
 
     if [ "$ID_ANTES" != "$ID_DESPUES" ] &&
-       [ "$DATOS_ANTES" = "$DATOS_DESPUES" ] &&
-       echo "$DATOS_ANTES" | grep -q "Prueba persistencia G06"; then
+      [ "$DATOS_ANTES" = "$DATOS_DESPUES" ] &&
+      echo "$DATOS_ANTES" | grep -Fq "$TITULO"; then
 
       record_result "E1-T3 Persistencia de datos" "PASS"
     else
       record_result "E1-T3 Persistencia de datos" "FAIL"
+      exit 1
+    fi
+
+    # E1-T4: Recuperacion automatica de Wagtail
+    echo "[E1-T4] Caida de Wagtail"
+
+    # Provoca la caida indicada en el enunciado.
+    docker kill wagtail_cdps_06
+    sleep 5
+    docker ps -a
+
+    # Si Docker no lo reinicia, se arranca manualmente.
+    if [ "$(docker inspect -f '{{.State.Running}}' wagtail_cdps_06)" != "true" ]; then
+      echo "Docker kill no ha provocado un reinicio automatico"
+      docker start wagtail_cdps_06
+    fi
+
+    # Comprueba que el servicio vuelve a estar disponible.
+    bash "$CLI" start
+
+    # Obtiene el numero de reinicios antes del fallo interno.
+    REINICIOS_ANTES=$(docker inspect -f '{{.RestartCount}}' wagtail_cdps_06)
+
+    # Provoca la finalizacion del proceso principal.
+    INICIO=$SECONDS
+    docker exec wagtail_cdps_06 sh -c 'kill -TERM 1' || true
+
+    # Espera a que Docker recupere el servicio.
+    RECUPERADO=0
+
+    for i in $(seq 1 30); do
+      sleep 2
+
+      REINICIOS_DESPUES=$(docker inspect -f '{{.RestartCount}}' wagtail_cdps_06)
+      RESPONSE=$(curl -s -i --max-time 2 "$STATUS_URL" || true)
+
+      if [ "$REINICIOS_DESPUES" -gt "$REINICIOS_ANTES" ] &&
+        echo "$RESPONSE" | grep -q '^HTTP/1.1 200' &&
+        echo "$RESPONSE" | grep -Eq '"db_status"[[:space:]]*:[[:space:]]*"ok"'; then
+
+        RECUPERADO=1
+        break
+      fi
+    done
+
+    echo "Reinicios antes: $REINICIOS_ANTES"
+    echo "Reinicios despues: $REINICIOS_DESPUES"
+
+    if [ "$RECUPERADO" -eq 1 ]; then
+      echo "Tiempo de recuperacion: $((SECONDS - INICIO)) segundos"
+      record_result "E1-T4 Recuperacion de Wagtail" "PASS"
+    else
+      record_result "E1-T4 Recuperacion de Wagtail" "FAIL"
+      exit 1
     fi
   
+    # E1-T5: Caida y recuperacion de PostgreSQL
+    echo "[E1-T5] Caida de PostgreSQL"
+
+    # Detiene la base de datos.
+    docker stop postgres_cdps_06
+
+    # Comprueba la respuesta de Wagtail sin base de datos.
+    RESPONSE=$(curl -s -i --max-time 5 "$STATUS_URL" || true)
+    echo "$RESPONSE"
+
+    DEGRADADO=0
+
+    if echo "$RESPONSE" | grep -q '^HTTP/1.1 503' &&
+      echo "$RESPONSE" | grep -Eq '"db_status"[[:space:]]*:[[:space:]]*"error"'; then
+
+      DEGRADADO=1
+    fi
+
+    # Arranca nuevamente PostgreSQL.
+    INICIO=$SECONDS
+    docker start postgres_cdps_06
+
+    # Espera a que se recupere el servicio.
+    RECUPERADO=0
+
+    for i in $(seq 1 30); do
+      sleep 2
+
+      RESPONSE=$(curl -s -i --max-time 2 "$STATUS_URL" || true)
+
+      if echo "$RESPONSE" | grep -q '^HTTP/1.1 200' &&
+        echo "$RESPONSE" | grep -Eq '"db_status"[[:space:]]*:[[:space:]]*"ok"'; then
+
+        RECUPERADO=1
+        break
+      fi
+    done
+
+    echo "$RESPONSE"
+
+    # Comprueba la degradacion y la recuperacion.
+    if [ "$DEGRADADO" -eq 1 ] && [ "$RECUPERADO" -eq 1 ]; then
+
+      echo "Tiempo de recuperacion: $((SECONDS - INICIO)) segundos"
+      record_result "E1-T5 Caida y recuperacion de PostgreSQL" "PASS"
+    else
+      record_result "E1-T5 Caida y recuperacion de PostgreSQL" "FAIL"
+      exit 1
+    fi
+
+    # E1-T6: Limpieza completa del despliegue
+    echo "[E1-T6] Limpieza completa"
+
+    # Elimina los contenedores, la red y el volumen.
+    if ! bash "$CLI" undefine --purge-volumes; then
+      record_result "E1-T6 Limpieza completa" "FAIL"
+      exit 1
+    fi
+
+    # Obtiene los recursos que siguen existiendo.
+    CONTAINERS=$(docker ps -a --format '{{.Names}}')
+    NETWORKS=$(docker network ls --format '{{.Name}}')
+    VOLUMES=$(docker volume ls --format '{{.Name}}')
+
+    echo "Contenedores restantes:"
+    echo "$CONTAINERS"
+
+    echo "Redes restantes:"
+    echo "$NETWORKS"
+
+    echo "Volumenes restantes:"
+    echo "$VOLUMES"
+
+    # Comprueba que se han eliminado los recursos del equipo.
+    if ! echo "$CONTAINERS" | grep -Eq '^(wagtail_cdps_06|postgres_cdps_06)$' &&
+      ! echo "$NETWORKS" | grep -Fxq 'cdps-g06-net' &&
+      ! echo "$VOLUMES" | grep -Fxq 'cdps-g06-pgdata' &&
+      [ ! -f "$E1_DIR/.active.env" ]; then
+
+      record_result "E1-T6 Limpieza completa" "PASS"
+    else
+      record_result "E1-T6 Limpieza completa" "FAIL"
+    fi
     ;;
 
   E2)
