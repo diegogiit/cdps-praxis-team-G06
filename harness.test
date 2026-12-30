@@ -2,13 +2,13 @@
 # harness.test — Suite de verificación de caos PRAXIS (CDPS 2026-27)
 # Uso:
 #   SCENARIO=E1 bash harness.test
-#   NAMESPACE=cdps-g07-core SCENARIO=E2 SERVICE_URL=http://127.0.0.1:8080 bash harness.test
-#   NAMESPACE=cdps-g07-core SCENARIO=E3 SERVICE_URL=http://127.0.0.1:8080 bash harness.test
-#   LLM_NS=cdps-g07-llm SCENARIO=E4 SERVICE_URL=http://127.0.0.1:8082 bash harness.test
+#   NAMESPACE=cdps-g06-core SCENARIO=E2 SERVICE_URL=http://127.0.0.1:8080 bash harness.test
+#   NAMESPACE=cdps-g06-core SCENARIO=E3 SERVICE_URL=http://127.0.0.1:8080 bash harness.test
+#   LLM_NS=cdps-g06-llm SCENARIO=E4 SERVICE_URL=http://127.0.0.1:8082 bash harness.test
 set -euo pipefail
 
-NAMESPACE="${NAMESPACE:-cdps-g07-core}"
-LLM_NS="${LLM_NS:-cdps-g07-llm}"
+NAMESPACE="${NAMESPACE:-cdps-g06-core}"
+LLM_NS="${LLM_NS:-cdps-g06-llm}"
 SCENARIO="${SCENARIO:-E2}"
 SERVICE_URL="${SERVICE_URL:-http://127.0.0.1:8080}"
 LOG_DIR="${LOG_DIR:-telemetry}"
@@ -22,6 +22,7 @@ echo "=== PRAXIS Chaos Harness | Scenario=${SCENARIO} | NS=${NAMESPACE} | ${TIME
 
 FAULTS_INJECTED=0
 FAULTS_SURVIVED=0
+TESTS_INCONCLUSIVE=0
 
 record_result() {
   local name="$1"
@@ -30,6 +31,9 @@ record_result() {
   if [[ "$status" == "PASS" ]]; then
     FAULTS_SURVIVED=$((FAULTS_SURVIVED + 1))
     echo "[PASS] ${name}"
+  elif [[ "$status" == "INCONCLUSA" ]]; then
+    TESTS_INCONCLUSIVE=$((TESTS_INCONCLUSIVE + 1))
+    echo "[INCONCLUSA] ${name}"
   else
     echo "[FAIL] ${name}"
   fi
@@ -37,8 +41,101 @@ record_result() {
 
 case "$SCENARIO" in
   E1)
-    echo "[E1] Ejecutar la batería local de Docker Compose (cli_e1.sh define/start/stop/undefine + kill + db stop)"
-    echo "  TODO: invocar vuestra batería de pruebas de E1 sobre http://127.0.0.1:<APP_PORT>/cdps-status"
+    echo "[E1] Pruebas de Docker Compose"
+
+    E1_DIR="src/e1_wagtail"
+    CLI="$E1_DIR/cli_e1.sh"
+    ENV_FILE="$E1_DIR/config.valid.env"
+
+    # Comprobar las precondiciones
+    if ! docker info > /dev/null 2>&1; then
+      record_result "Docker no disponible" "INCONCLUSA"
+      break
+    fi
+
+    if [ ! -f "$CLI" ] || [ ! -f "$ENV_FILE" ]; then
+      record_result "Faltan ficheros necesarios" "INCONCLUSA"
+      break
+    fi
+
+    # Obtener el puerto de la aplicacion
+    APP_PORT=$(grep '^APP_PORT=' "$ENV_FILE" | cut -d '=' -f 2-)
+    STATUS_URL="http://127.0.0.1:${APP_PORT}/cdps-status"
+   
+    # E1-T1: Validacion negativa
+    echo "[E1-T1] Validacion de configuracion incorrecta"
+
+    EXIT_CODE=0
+    bash "$CLI" define "$E1_DIR/config.invalid.env" || EXIT_CODE=$?
+
+    CONTAINERS=$(docker ps -a --format '{{.Names}}' | grep -E '^(wagtail_cdps_06|postgres_cdps_06)$' || true)
+
+    if [ "$EXIT_CODE" -eq 1 ] && [ -z "$CONTAINERS" ]; then
+      record_result "E1-T1 Validacion negativa" "PASS"
+    else
+      record_result "E1-T1 Validacion negativa" "FAIL"
+    fi
+
+    # E1-T2: Arranque correcto y marca de agua
+    echo "[E1-T2] Arranque y comprobacion del servicio"
+
+    if bash "$CLI" define "$ENV_FILE" && bash "$CLI" start; then
+
+      RESPONSE=$(curl -s -i --max-time 5 "$STATUS_URL" || true)
+      echo "$RESPONSE"
+
+      if echo "$RESPONSE" | grep -q '^HTTP/1.1 200' &&
+         echo "$RESPONSE" | grep -qi '^X-CDPS-Team: G06-497d' &&
+         echo "$RESPONSE" | grep -Eq '"team_id"[[:space:]]*:[[:space:]]*"G06"' &&
+         echo "$RESPONSE" | grep -Eq '"db_status"[[:space:]]*:[[:space:]]*"ok"'; then
+
+        record_result "E1-T2 Arranque correcto" "PASS"
+      else
+        record_result "E1-T2 Arranque correcto" "FAIL"
+      fi
+
+    else
+      record_result "E1-T2 Arranque correcto" "FAIL"
+    fi
+
+    # E1-T3: Persistencia de los datos
+    echo "[E1-T3] Comprobacion de persistencia"
+
+    ID_ANTES=$(docker inspect -f '{{.Id}}' postgres_cdps_06)
+
+    docker exec postgres_cdps_06 psql \
+      -U wagtail_user -d wagtail_cdps \
+      -c "UPDATE wagtailcore_page SET title='Prueba persistencia G06' WHERE id=2;"
+
+    DATOS_ANTES=$(docker exec postgres_cdps_06 psql \
+      -U wagtail_user -d wagtail_cdps -t \
+      -c "SELECT title FROM wagtailcore_page ORDER BY id;")
+
+    echo "ID inicial: $ID_ANTES"
+    echo "Datos iniciales: $DATOS_ANTES"
+
+    bash "$CLI" undefine
+    bash "$CLI" define "$ENV_FILE"
+    bash "$CLI" start
+
+    ID_DESPUES=$(docker inspect -f '{{.Id}}' postgres_cdps_06)
+
+    DATOS_DESPUES=$(docker exec postgres_cdps_06 psql \
+      -U wagtail_user -d wagtail_cdps -t \
+      -c "SELECT title FROM wagtailcore_page ORDER BY id;")
+
+    echo "ID final: $ID_DESPUES"
+    echo "Datos finales: $DATOS_DESPUES"
+
+    if [ "$ID_ANTES" != "$ID_DESPUES" ] &&
+       [ "$DATOS_ANTES" = "$DATOS_DESPUES" ] &&
+       echo "$DATOS_ANTES" | grep -q "Prueba persistencia G06"; then
+
+      record_result "E1-T3 Persistencia de datos" "PASS"
+    else
+      record_result "E1-T3 Persistencia de datos" "FAIL"
+    fi
+  
     ;;
 
   E2)
@@ -94,4 +191,11 @@ case "$SCENARIO" in
     ;;
 esac
 
-echo "=== Summary: survived=${FAULTS_SURVIVED}/${FAULTS_INJECTED} | log=${REPORT} ==="
+TESTS_FAILED=$((FAULTS_INJECTED - FAULTS_SURVIVED - TESTS_INCONCLUSIVE))
+
+echo "=== Resumen de pruebas ==="
+echo "Total: ${FAULTS_INJECTED}"
+echo "PASS: ${FAULTS_SURVIVED}"
+echo "FAIL: ${TESTS_FAILED}"
+echo "INCONCLUSA: ${TESTS_INCONCLUSIVE}"
+echo "Log: ${REPORT}"
