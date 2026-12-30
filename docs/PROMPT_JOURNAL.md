@@ -5,9 +5,9 @@
 ## Resumen acumulado (actualizar antes de la entrega)
 
 - **Revisiones de `spec.md`:** `0`
-- **Total de iteraciones de prompt:** `4`
+- **Total de iteraciones de prompt:** `5`
 - **Fallos de compilación/despliegue detectados:** `0`
-- **Alucinaciones o bugs del modelo interceptados:** `3`
+- **Alucinaciones o bugs del modelo interceptados:** `4`
 
 ---
 
@@ -203,3 +203,46 @@ Además, una eliminación incorrecta del despliegue podría provocar la pérdida
 - **Resultados:** No se detectaron errores de sintaxis. PostgreSQL alcanzó el estado healthy y Wagtail respondió con HTTP 200, db_status: ok y la marca de agua G06-497d. La función stop detuvo ambos contenedores correctamente, conservándolos con estado Exited (0). La función undefine eliminó los contenedores y la red, conservando el volumen cdps-g06-pgdata.
 - **Decisión razonada:** ACEPTAR provisionalmente. La configuración satisface los requisitos comprobados. 
 - **Resultado tras verificación:** `PASS` provisional. Las cuatro funciones básicas han sido verificadas. Quedan pendientes la prueba con --purge-volumes y la integración con la función define.
+
+
+### `PJ-05` — Función define de cli_e1.sh
+- **Fecha / Fase:** `2026-12-30` | `E1`
+- **Modelo / Herramienta:** `GitHub Copilot Chat (VS Code, modo Ask), modelo Copilot Fusion`.
+- **Artefacto objetivo:** `src/e1_wagtail/cli_e1.sh`
+- **Invariante o RQ de `spec.md` asociado:** `Sección 1 (reglas de define) y sección 2, transición UNINITIALIZED -> define`
+
+**Prompt enviado (extracto fiel con restricciones):**
+```text
+Necesito solo la función define <fichero.env>. Las funciones start, status, stop y undefine las hace mi compañera: no las escribas.
+Dame una plantilla comentada con huecos ___ para rellenarla yo, y explícame para qué sirve cada parte. No me des la solución completa.
+
+Restricciones obligatorias:
+- Validar todo antes de tocar Docker.
+- Comprobar que se pasa un fichero y que existe.
+- Comprobar que están y no están vacías las 11 variables de config.invalid.env.
+- PROJECT_NAME empieza por cdps-g06- y solo usa [a-z0-9-].
+- TEAM_ID es G06 y TEAM_HASH es 497d.
+- APP_PORT es un número entero entre 18060 y 18069.
+- DJANGO_SECRET_KEY tiene 32 caracteres o más y DB_PASSWORD 12 o más.
+- Leer las variables con grep y cut, sin source.
+- Si algo falla, explicar el motivo sin mostrar claves y terminar con exit 1.
+- Si todo es válido, copiar el fichero a .active.env en la carpeta del script.
+```
+
+**Propuesta generada:** plantilla con una función define que valida en orden y corta en el primer error, huecos en los valores del equipo y un case final para añadir las demás órdenes.
+
+**Evaluación crítica de la salida:**
+- **¿Compiló / desplegó a la primera?** `YES`, la sintaxis era correcta, pero aceptaba variables repetidas.
+- **Omisión o patrón sobre-complejo detectado:** lee cada variable con grep -m 1, que solo mira la primera aparición, y no comprueba si está repetida. Además, lee seis variables dos veces.
+- **Hipótesis de fallo:** si APP_PORT aparece dos veces, define validará la primera, pero Docker Compose usará la última. Un puerto fuera de rango pasaría la validación.
+- **Pruebas realizadas:** define con config.invalid.env, un nombre con mayúsculas, APP_PORT repetido (18060 y 80) y config.valid.env. Después, un fichero erróneo por cada regla: TEAM_ID, puerto no numérico, puerto fuera de rango, clave corta y contraseña corta.
+- **Resultados (antes de corregir):** el fichero con el puerto repetido se aceptaba con exit 0.
+- **Correcciones aplicadas (manualmente):** comprobación con grep -c dentro del for, que rechaza cualquier variable repetida.
+- **Resultados (después de corregir):** todos los ficheros erróneos terminan con exit 1 y el válido con exit 0.
+```text
+Error: la variable APP_PORT está repetida.
+exit=1
+```
+- **Evidencias:** `captures/e1/define_puerto_repetido_antes.png` y `captures/e1/define_puerto_repetido_despues.png`
+- **Decisión razonada:** MODIFICAR. La estructura es válida, pero faltaba rechazar las variables repetidas.
+- **Resultado tras verificación:** `PASS`
