@@ -5,7 +5,7 @@
 ## Resumen acumulado (actualizar antes de la entrega)
 
 - **Revisiones de `spec.md`:** `0`
-- **Total de iteraciones de prompt:** `5`
+- **Total de iteraciones de prompt:** `6`
 - **Fallos de compilación/despliegue detectados:** `0`
 - **Alucinaciones o bugs del modelo interceptados:** `4`
 
@@ -138,8 +138,8 @@ docker compose --env-file config.valid.env -p cdps-g06-e1 down
 Up 57 seconds (healthy)   5432/tcp   postgres_cdps_06
 ```
 El contenedor y la red se eliminaron correctamente mediante down, sin solicitar la eliminación del volumen.
-- **Decisión razonada:** ACEPTAR provisionalmente. La configuración satisface los requisitos comprobados. Queda pendiente verificar el funcionamiento conjunto de Wagtail y PostgreSQL.
-- **Resultado tras verificación:** `PASS` para la validación de Compose y el despliegue de PostgreSQL. Despliegue completo pendiente.
+- **Decisión razonada:** ACEPTAR. La configuración satisface los requisitos comprobados. 
+- **Resultado tras verificación:** `PASS`.
 
 
 ### `PJ-04` — Automatización del despliegue mediante Bash
@@ -201,8 +201,22 @@ Además, una eliminación incorrecta del despliegue podría provocar la pérdida
 
 ```
 - **Resultados:** No se detectaron errores de sintaxis. PostgreSQL alcanzó el estado healthy y Wagtail respondió con HTTP 200, db_status: ok y la marca de agua G06-497d. La función stop detuvo ambos contenedores correctamente, conservándolos con estado Exited (0). La función undefine eliminó los contenedores y la red, conservando el volumen cdps-g06-pgdata.
-- **Decisión razonada:** ACEPTAR provisionalmente. La configuración satisface los requisitos comprobados. 
-- **Resultado tras verificación:** `PASS` provisional. Las cuatro funciones básicas han sido verificadas. Quedan pendientes la prueba con --purge-volumes y la integración con la función define.
+- **Decisión razonada:** ACEPTAR. Se han integrado las cuatro funciones en el fichero definitivo cli_e1.sh, manteniendo la estructura de funciones independientes y variables locales utilizada por el otro miembro del equipo. Se ha conservado la implementación de define sin modificarla.
+- **Pruebas adicionales tras la integración:**
+```bash 
+bash -n src/e1_wagtail/cli_e1.sh
+bash src/e1_wagtail/cli_e1.sh define src/e1_wagtail/config.valid.env
+bash src/e1_wagtail/cli_e1.sh start
+bash src/e1_wagtail/cli_e1.sh status
+bash src/e1_wagtail/cli_e1.sh stop
+docker ps -a
+bash src/e1_wagtail/cli_e1.sh undefine
+docker ps -a
+docker network ls
+docker volume ls
+```
+- **Resultados tras la integración:**Las cinco operaciones funcionan correctamente en las pruebas realizadas. Se ha comprobado el arranque de los servicios, la disponibilidad de Wagtail, la parada ordenada de los contenedores y la eliminación del despliegue conservando el volumen persistente. Posteriormente, mediante la prueba E1-T6 del harness, se ha verificado también que la opción --purge-volumes elimina el volumen de PostgreSQL.
+- **Resultado tras verificación:** `PASS` definitivo. Se han verificado las cinco operaciones y la eliminación opcional del volumen persistente.
 
 
 ### `PJ-05` — Función define de cli_e1.sh
@@ -246,3 +260,50 @@ exit=1
 - **Evidencias:** `captures/e1/define_puerto_repetido_antes.png` y `captures/e1/define_puerto_repetido_despues.png`
 - **Decisión razonada:** MODIFICAR. La estructura es válida, pero faltaba rechazar las variables repetidas.
 - **Resultado tras verificación:** `PASS`
+
+
+### `PJ-06` — Automatización de las pruebas de verificación E1
+- **Fecha / Fase:** `2026-12-30` | `E1`
+- **Modelo / Herramienta:** `GitHub Copilot Chat (VS Code, modo Ask), modelo Copilot Fusion`. Prompt y revisión con ayuda de ChatGPT.
+- **Artefacto objetivo:** `harness.test`
+- **Invariante o RQ de `spec.md` asociado:** Degradación controlada del servicio, persistencia de los datos y pruebas de verificación E1-T1 a E1-T6
+
+**Prompt enviado (extracto fiel con restricciones):**
+```text
+Estoy desarrollando el fichero harness.test correspondiente al bloque E1 de la práctica CDPS PRAXIS. Debo completar el escenario E1 mediante Bash, automatizando las seis pruebas de verificación establecidas en el enunciado y comprobando el cumplimiento de los requisitos e invariantes definidos en spec.md.
+
+Guíame mediante preguntas e indicaciones para que pueda razonar qué elementos añadir y cómo configurarlos, y explícame la finalidad de cada elemento cuando tenga dudas.
+
+Restricciones obligatorias:
+
+- Respetar los parámetros específicos asignados al equipo G06.
+- Mantener la estructura original del fichero y no modificar los escenarios E2, E3 y E4.
+- Reutilizar las operaciones del script cli_e1.sh siempre que sea posible.
+-Comprobar las precondiciones necesarias antes de ejecutar las pruebas.
+- Registrar los resultados mediante los veredictos PASS, FAIL e INCONCLUSA.
+- Conservar las evidencias de ejecución en un fichero de log fechado dentro de telemetry/.
+- Evitar la exposición de contraseñas y otros datos sensibles.
+
+```
+**Propuesta generada:** La IA propuso implementar las seis pruebas mediante comandos Docker, llamadas al CLI, consultas HTTP mediante curl y consultas SQL a PostgreSQL. Se mantuvo la función record_result del fichero original para registrar los veredictos de cada prueba.
+**Evaluación crítica de la salida:**
+- **¿Compiló / desplegó a la primera?** `YES` La comprobación de sintaxis y la primera ejecución completa de la versión revisada fueron satisfactorias.
+- **Errores detectados:** Durante la revisión del código se identificó el uso incorrecto de break fuera de un bucle y la posibilidad de continuar ejecutando pruebas dependientes aunque hubiera fallado el arranque del servicio.
+- **Hipótesis de fallo:** Las pruebas podrían generar resultados incorrectos si no se cumplen las precondiciones necesarias. Además, docker kill podría no provocar el reinicio automático de Wagtail.
+- **Correcciones aplicadas:** Se sustituyeron las instrucciones break incorrectas por exit 1, se añadieron comprobaciones de las precondiciones y se evitó continuar con las pruebas dependientes cuando falla el arranque. 
+- **Pruebas realizadas:** 
+```bash
+bash -n harness.test
+SCENARIO=E1 bash harness.test
+```
+- **Resultados:** 
+E1-T1: rechazo de la configuración incorrecta sin crear contenedores.
+E1-T2: respuesta HTTP 200, marca de agua G06-497d y PostgreSQL operativo.
+E1-T3: conservación de los datos tras eliminar y recrear los contenedores.
+E1-T4: docker kill dejó el contenedor en estado Exited (137). Tras arrancarlo nuevamente y finalizar su proceso principal desde dentro, el contador de reinicios aumentó de 0 a 1 y el servicio se recuperó en aproximadamente 11 segundos.
+E1-T5: respuesta HTTP 503 durante la caída de PostgreSQL y recuperación de HTTP 200 en aproximadamente 2 segundos.
+E1-T6: eliminación completa de los contenedores, la red y el volumen persistente.
+- **Decisión razonada:** ACEPTAR. Se han corregido los errores detectados durante la revisión.
+- **Resultado tras verificación:** `PASS`. Total: 6 pruebas, 6 PASS, 0 FAIL y 0 INCONCLUSA.
+- **Evidencia:** telemetry/chaos_E1_20261230T195246.log.
+
