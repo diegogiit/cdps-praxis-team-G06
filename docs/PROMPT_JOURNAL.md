@@ -5,9 +5,9 @@
 ## Resumen acumulado (actualizar antes de la entrega)
 
 - **Revisiones de `spec.md`:** `0`
-- **Total de iteraciones de prompt:** `3`
+- **Total de iteraciones de prompt:** `4`
 - **Fallos de compilación/despliegue detectados:** `0`
-- **Alucinaciones o bugs del modelo interceptados:** `2`
+- **Alucinaciones o bugs del modelo interceptados:** `3`
 
 ---
 
@@ -140,3 +140,66 @@ Up 57 seconds (healthy)   5432/tcp   postgres_cdps_06
 El contenedor y la red se eliminaron correctamente mediante down, sin solicitar la eliminación del volumen.
 - **Decisión razonada:** ACEPTAR provisionalmente. La configuración satisface los requisitos comprobados. Queda pendiente verificar el funcionamiento conjunto de Wagtail y PostgreSQL.
 - **Resultado tras verificación:** `PASS` para la validación de Compose y el despliegue de PostgreSQL. Despliegue completo pendiente.
+
+
+### `PJ-04` — Automatización del despliegue mediante Bash
+- **Fecha / Fase:** `2026-12-30` | `E1`
+- **Modelo / Herramienta:** `GitHub Copilot Chat (VS Code, modo Ask), modelo Copilot Fusion`. Prompt y revisión con ayuda de ChatGPT.
+- **Artefacto objetivo:** `src/e1_wagtail/cli_e1.sh`
+- **Invariante o RQ de `spec.md` asociado:** `persistencia de los datos y transición DEFINED -> start.`
+
+**Prompt enviado (extracto fiel con restricciones):**
+```text
+Estoy desarrollando el script de automatización cli_e1.sh correspondiente al bloque E1 de la práctica CDPS PRAXIS. Necesito implementar las funciones start, status, stop y undefine mediante Bash y Docker Compose.
+
+La función define está siendo desarrollada por otro miembro del equipo, por lo que las funciones se implementarán y probarán inicialmente en un fichero provisional independiente.
+
+Guíame mediante preguntas e indicaciones para que pueda razonar qué elementos añadir y cómo configurarlos, y explícame la finalidad de cada elemento cuando tenga dudas.
+
+
+Restricciones obligatorias:
+- Obtener el nombre del proyecto y el puerto de la aplicación directamente del fichero de configuración.
+- Arrancar los servicios y comprobar la disponibilidad de
+  Wagtail mediante el endpoint /cdps-status, verificando
+  el código HTTP 200 y el estado de PostgreSQL.
+- Establecer un tiempo de espera de 90 segundos durante
+  la comprobación de disponibilidad.
+- Permitir consultar el estado de los contenedores y de
+  la aplicación.
+- Detener los contenedores sin eliminar los recursos.
+- Garantizar la conservación del volumen persistente,
+  salvo cuando se indique explícitamente --purge-volumes.
+- Gestionar los posibles errores mediante códigos de retorno.
+
+Formato:
+- Revisa las configuraciones que te vaya proponiendo e identifica posibles errores, justificando las correcciones necesarias.
+- Indícame cómo verificar que mi configuración cumple los requisitos.
+- Ayúdame a interpretar los resultados de las pruebas realizadas.
+```
+
+**Propuesta generada:** La IA propuso desarrollar un script Bash dividido en cuatro funciones independientes: start, status, stop y undefine. También propuso utilizar una estructura case para seleccionar la función correspondiente al comando introducido.
+
+Para comprobar la disponibilidad de Wagtail, propuso un bucle de consultas periódicas al endpoint /cdps-status mediante curl,
+verificando el código HTTP y el estado de PostgreSQL.
+
+**Evaluación crítica de la salida:**
+- **¿Compiló / desplegó a la primera?** `YES` La comprobación de sintaxis y el primer arranque del script provisional fueron satisfactorios.
+- **Omisión o patrón sobre-complejo detectado:** La propuesta inicial leía los parámetros del fichero de configuración antes de comprobar su existencia. Además, se propusieron comprobaciones adicionales de argumentos y cálculos del tiempo restante que aumentaban innecesariamente la complejidad del código. No se detectaron fallos durante las pruebas de la versión corregida.
+- **Hipótesis de fallo:** La aplicación podría no estar disponible inmediatamente después del arranque de los contenedores.
+Además, una eliminación incorrecta del despliegue podría provocar la pérdida de los datos persistentes.
+- **Pruebas realizadas:** 
+```bash
+  bash -n ~/cdps-e1-trabajo/cli_e1_sofia.sh
+  bash ~/cdps-e1-trabajo/cli_e1_sofia.sh start
+  bash ~/cdps-e1-trabajo/cli_e1_sofia.sh status
+  bash ~/cdps-e1-trabajo/cli_e1_sofia.sh stop
+  docker ps -a
+  bash ~/cdps-e1-trabajo/cli_e1_sofia.sh undefine
+  docker ps -a
+  docker network ls
+  docker volume ls
+
+```
+- **Resultados:** No se detectaron errores de sintaxis. PostgreSQL alcanzó el estado healthy y Wagtail respondió con HTTP 200, db_status: ok y la marca de agua G06-497d. La función stop detuvo ambos contenedores correctamente, conservándolos con estado Exited (0). La función undefine eliminó los contenedores y la red, conservando el volumen cdps-g06-pgdata.
+- **Decisión razonada:** ACEPTAR provisionalmente. La configuración satisface los requisitos comprobados. 
+- **Resultado tras verificación:** `PASS` provisional. Las cuatro funciones básicas han sido verificadas. Quedan pendientes la prueba con --purge-volumes y la integración con la función define.
