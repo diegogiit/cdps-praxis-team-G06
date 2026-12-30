@@ -257,7 +257,7 @@ Restricciones obligatorias:
 Error: la variable APP_PORT está repetida.
 exit=1
 ```
-- **Evidencias:** `captures/e1/define_puerto_repetido_antes.png` y `captures/e1/define_puerto_repetido_despues.png`
+- **Evidencias:** `captures/e1/diario/define_puerto_repetido_antes.png` y `captures/e1/diario/define_puerto_repetido_despues.png`
 - **Decisión razonada:** MODIFICAR. La estructura es válida, pero faltaba rechazar las variables repetidas.
 - **Resultado tras verificación:** `PASS`
 
