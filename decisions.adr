@@ -1,7 +1,7 @@
 # ADR-001: Despliegue de Wagtail y PostgreSQL mediante Docker y Docker Compose
 
 - **Equipo:** `TEAM-G06`
-- **Estado:** `PROPOSED`
+- **Estado:** `ACCEPTED`
 - **Fecha:** `2026-12-28`
 - **Escenario:** `E1_Containers`
 - **Fase:** `v1_VM`
@@ -78,13 +78,25 @@ Wagtail comprobará el estado de la conexión con PostgreSQL mediante `/cdps-sta
   - E1-T1: Validación negativa de la configuración (exit 1),
   - E1-T2: Arranque limpio y comprobación de la marca de agua (HTTP 200),
   - E1-T3: Persistencia de los datos al recrear los contenedores,
-  - E1-T4: Caída de Wagtail y comprobación del reinicio automático,
+  - E1-T4: Caída de Wagtail mediante `docker kill` y comprobación
+    del reinicio automático mediante la finalización del proceso
+    principal desde el interior del contenedor,
   - E1-T5: Parada de PostgreSQL (HTTP 503) y posterior recuperación,
-  - E1-T6: Limpieza completa mediante `undefine --purge-volumes`    
+  - E1-T6: Limpieza completa mediante `undefine --purge-volumes`  
+  
+  Resultados de la verificación: las seis pruebas del harness E1
+  han obtenido el resultado PASS. El tiempo de recuperación de
+  Wagtail ha sido de 11 segundos y el de PostgreSQL de 2 segundos.
+  Los resultados se encuentran registrados en
+  `telemetry/chaos_E1_20261230T195246.log`.  
 
 ## 5. Relación con invariantes de `spec.md`
 - Protege: `Invariante 1` (Degradación), mediante la separación de los contenedores y la comprobación del estado de PostgreSQL, 
   e `Invariante 2` (Persistencia), mediante el uso de un volumen persistente independiente del contenedor PostgreSQL.
-- Rastreabilidad al prompt: referencia a la entrada `PJ-XX` en `docs/PROMPT_JOURNAL.md`. PENDIENTE
+- Rastreabilidad a los prompts de `docs/PROMPT_JOURNAL.md`:
+  - PJ-01 y PJ-02: construcción de la imagen Docker de Wagtail.
+  - PJ-03: configuración del despliegue mediante Docker Compose.
+  - PJ-04 y PJ-05: implementación y validación del CLI.
+  - PJ-06: automatización de las pruebas E1 en `harness.test`.
 
 
