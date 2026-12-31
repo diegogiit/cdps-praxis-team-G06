@@ -1,19 +1,19 @@
-team_id: GXX
-team_hash: "0000"
-axis_a_e2_ingress: Envoy-Gateway # Traefik | HAProxy | Envoy-Gateway
-axis_b_e3_primary_chaos: load_and_pod_eviction # load_and_pod_eviction | db_outage_observability | rolling_update_under_load
+team_id: G06
+team_hash: "497d"
+axis_a_e2_ingress: Traefik
+axis_b_e3_primary_chaos: db_network_isolation
 optional_e4_completed: false
 phases:
   - phase: E1_Containers
     stack_target: Docker_Compose_Wagtail_PostgreSQL
     spec_revisions: 0
-    prompt_iterations: 0
+    prompt_iterations: 6
     build_failures: 0
     tests_total: 6
-    tests_passed: 0
+    tests_passed: 6
     chaos_faults_injected: 2
-    chaos_faults_survived: 0
-    hours_reported: 0.0
+    chaos_faults_survived: 2
+    hours_reported: 30.0
   - phase: E2_K8s_Core
     stack_target: Kind_K8s_Wagtail_PostgreSQL
     spec_revisions: 0
@@ -46,7 +46,7 @@ phases:
     chaos_faults_survived: 0
     hours_reported: 0.0
 evidence_files:
-  - telemetry/chaos_E1_TIMESTAMP.log
+  - telemetry/chaos_E1_20261230T195246.log
   - telemetry/chaos_E2_TIMESTAMP.log
   - telemetry/chaos_E3_TIMESTAMP.log
   - telemetry/prometheus_queries.txt
