@@ -1,8 +1,8 @@
 # Especificación Formal del Sistema — `TEAM-G06`
 
 - **Escenario:** `E1_Containers`
-- **Versión de especificación:** `v0.1`
-- **Commit de diseño previo (Paso 0):** `<hash-git-antes-del-primer-prompt>`
+- **Versión de especificación:** `v0.2`
+- **Commit de diseño previo (Paso 0):** `9c5934c`
 - **Estado del diseño previo:** `APROBADO`
 
 ## 1. Fronteras y parámetros del sistema
@@ -43,11 +43,12 @@
 | Dependencia / Recurso | Escenario de fallo | Qué podría romper el invariante | Mitigación declarativa exigida | Señal de telemetría |
 | :--- | :--- | :--- | :--- | :--- |
 | PostgreSQL | Se cae | Que /cdps-status no devuelva 503 (sino un 500 o un 200), o que se pierdan los textos al recrear el contenedor si falla el volumen| Se vuelve a encender el contenedor de PostgreSQL y Wagtail se recupera solo en la siguiente petición, sin reiniciarlo | GET /cdps-status devuelve 503 |
-| Wagtail | Se cae | Que la web se quede caída del todo y no vuelva a levantarse sola | Docker lo vuelve a encender automáticamente gracias a la regla restart: unless-stopped definida en compose.yaml | Error de conexión en el navegador |
+| Wagtail | Se cae | Que la web se quede caída del todo y no vuelva a levantarse sola | Si el proceso termina por un fallo, Docker lo vuelve a encender gracias a restart: unless-stopped. Si se para a mano (docker stop o docker kill), no lo reinicia y hay que encenderlo con start | Error de conexión en el navegador |
 | Archivo .env | Mal escrito | Que se levanten los contenedores igualmente con un puerto que no toca o con variables vacías o mal puestas | No se enciende nada, escribirlo bien y reintentar | Mensaje de error por pantalla explicando qué regla falla y código de salida exit 1 |
+| Volumen de PostgreSQL | Se borra | Que se pierdan todos los textos, aunque los contenedores funcionen bien | undefine conserva el volumen; solo se borra si se pide con --purge-volumes | cdps-g06-pgdata no aparece en docker volume ls |
 
 ## 5. Revisión del diseño previo (Paso 0)
 
-- [ ] Escrito y comiteado **antes** de pedir código a ningún LLM.
-- [ ] Validado en papel por todos los miembros del equipo.
+- [x] Escrito y comiteado **antes** de pedir código a ningún LLM.
+- [x] Validado en papel por todos los miembros del equipo.
 - **Revisado por (docente):** `________________` | **Fecha:** `____-__-__`

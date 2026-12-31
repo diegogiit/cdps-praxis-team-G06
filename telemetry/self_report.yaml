@@ -6,7 +6,7 @@ optional_e4_completed: false
 phases:
   - phase: E1_Containers
     stack_target: Docker_Compose_Wagtail_PostgreSQL
-    spec_revisions: 0
+    spec_revisions: 1
     prompt_iterations: 6
     build_failures: 0
     tests_total: 6

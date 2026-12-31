@@ -4,7 +4,7 @@
 
 ## Resumen acumulado (actualizar antes de la entrega)
 
-- **Revisiones de `spec.md`:** `0`
+- **Revisiones de `spec.md`:** `1`
 - **Total de iteraciones de prompt:** `6`
 - **Fallos de compilación/despliegue detectados:** `0`
 - **Alucinaciones o bugs del modelo interceptados:** `4`
